@@ -1,0 +1,72 @@
+# SkyDecker 路由配置示例
+# 用法：skydecker run --config skydecker.example.toml
+# 密钥放环境变量，或 %USERPROFILE%\.config\skydecker\env（每行一个 KEY=value）。
+# 被选中的 brain 会收到指令和（剔除悬浮窗后的）屏幕画面。
+
+[routing]
+speech = "disabled"   # 语音：disabled / passthrough(Gemini Live) / whisper(本地 STT)
+brain = "fast"        # 规划模型：fast / reason / live / 自定义 profile
+motor = "direct"      # 执行方式：direct(本地坐标注入)
+verify = "os"         # 校验方式：os(系统焦点校验)
+
+# ── 方案 A：DeepSeek 纯文字/低成本日常（推荐先跑通这个）────────────────────
+[profiles.fast]
+adapter = "deepseek-chat"
+model = "deepseek-chat"
+thinking = false
+api_key_env = "DEEPSEEK_API_KEY"
+
+# 需要多步推理时切到它（thinking=true，reasoning_effort=low）
+[profiles.reason]
+adapter = "deepseek-chat"
+model = "deepseek-chat"
+thinking = true
+reasoning_effort = "low"
+api_key_env = "DEEPSEEK_API_KEY"
+
+# ── 方案 B：Gemini Live 实时语音 + 看屏（把 routing.speech 改成 passthrough，
+#             routing.brain 改成 live）──────────────────────────────────────
+[profiles.live]
+adapter = "gemini-live"
+model = "gemini-4-live"
+api_key_env = "GEMINI_API_KEY"
+
+# ── 方案 C：完全本地 Ollama（免密钥，端点指向 127.0.0.1 时跳过 Key 校验）──
+# [profiles.local]
+# adapter = "ollama"
+# model = "qwen3-vl:8b"
+# endpoint = "http://127.0.0.1:11434"
+#
+# 本地 Whisper（whisper.cpp / faster-whisper / LocalAI 等 OpenAI 兼容 STT）：
+# [profiles.whisper]
+# adapter = "openai-transcribe"
+# model = "whisper-1"
+# endpoint = "http://127.0.0.1:8080/v1"
+# 然后把 routing.speech 改成 "whisper"、routing.brain 改成 "local"。
+
+# ── 可选：本地 GPU 动作/复核 worker（需 GPU，非必需）──────────────────────
+[profiles.grounder]
+adapter = "openai-grounding"
+model = "Qwen/Qwen3.5-4B"
+endpoint = "http://127.0.0.1:8001/v1"
+
+[profiles.dexter]
+adapter = "vla-msgpack"
+model = "SteelmanLabs/Dexter-1-0.8B"
+endpoint = "ws://127.0.0.1:8765/ws"
+
+[profiles.vlx]
+adapter = "systemone"
+model = "omlab/VLX-Decide-1.0-2B"
+endpoint = "http://127.0.0.1:8000/v1/systemone"
+
+[profiles.os_then_vlx]
+adapter = "os_then_vlx"
+model = "omlab/VLX-Decide-1.0-2B"
+endpoint = "http://127.0.0.1:8000/v1/systemone"
+
+# 自建网关（先替换 endpoint）
+[profiles.router]
+adapter = "aggregate"
+endpoint = "https://router.example.com/v1"
+api_key_env = "SKYDECKER_ROUTER_KEY"
