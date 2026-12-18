@@ -2,13 +2,13 @@
 mod fixture;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
+use fixture::{ctx, observation, profile, ws};
+use futures::{FutureExt, StreamExt, TryStreamExt, stream};
+use serde_json::json;
 use skydecker::{
     desktop::{MouseButton, NormPoint, Observation, PointerState, Rect},
     models::{ModelError, Motor, MotorEvent, MotorGoal, MotorStatus, Target, motor},
 };
-use fixture::{ctx, observation, profile, ws};
-use futures::{FutureExt, StreamExt, TryStreamExt, stream};
-use serde_json::json;
 use std::{sync::Arc, time::Duration};
 use tokio::{
     net::TcpListener,

@@ -1,6 +1,8 @@
 use std::{sync::Arc, time::Duration};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
+use futures::{SinkExt, StreamExt, TryStreamExt, stream};
+use serde_json::{Value, json};
 use skydecker::{
     control::{Action, Envelope, ResultMsg, Update},
     desktop::{Observation, Rect},
@@ -10,8 +12,6 @@ use skydecker::{
         speech,
     },
 };
-use futures::{SinkExt, StreamExt, TryStreamExt, stream};
-use serde_json::{Value, json};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::{TcpListener, TcpStream},

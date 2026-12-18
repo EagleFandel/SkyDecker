@@ -2,12 +2,12 @@
 //! Only grounding rows are meaningful here. Native capture has its own CLI benchmark.
 use std::{env, fs, path::PathBuf};
 
+use serde_json::{Value, json};
 use skydecker::{
     bench::{self, BenchOptions, GroundingCase},
     desktop::{FakeDesktop, MonitorInfo, NormPoint, Rect},
     models::routing::{ProfileConfig, RoutingConfig, build_models},
 };
-use serde_json::{Value, json};
 
 // The editor rectangles exclude the dropdown arrows. All four controls are 34 px high.
 // Score the inscribed circle, independent of any model's coordinate convention.

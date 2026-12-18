@@ -7,6 +7,8 @@ use std::{
     time::Duration,
 };
 
+use futures::{FutureExt, StreamExt};
+use serde::Serialize;
 #[cfg(target_os = "linux")]
 use skydecker::desktop::DesktopBackend;
 use skydecker::{
@@ -17,8 +19,6 @@ use skydecker::{
     },
     overlay::{self, PillState, Scene},
 };
-use futures::{FutureExt, StreamExt};
-use serde::Serialize;
 use tokio::{process::Command, time::timeout};
 use url::Url;
 

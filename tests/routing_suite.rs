@@ -1,5 +1,7 @@
 use std::{sync::Arc, time::Duration};
 
+use futures::{SinkExt, StreamExt, TryStreamExt, stream};
+use serde_json::Value;
 use skydecker::{
     desktop::{NormPoint, Observation, Rect},
     models::{
@@ -9,8 +11,6 @@ use skydecker::{
     },
     ui_copy::ERR_MISSING_ENV,
 };
-use futures::{SinkExt, StreamExt, TryStreamExt, stream};
-use serde_json::Value;
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::{TcpListener, TcpStream},

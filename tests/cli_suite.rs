@@ -996,7 +996,10 @@ fn picking_wayland_at_the_prompt_in_a_build_without_it_leaves_run_headless_worki
     assert_eq!(std::fs::read_to_string(saved).unwrap(), "wayland\n");
     // The hint must be something that runs: a bare `skydecker --forget-session`
     // is a usage error because a subcommand is required.
-    assert!(output.contains("skydecker run --forget-session"), "{output}");
+    assert!(
+        output.contains("skydecker run --forget-session"),
+        "{output}"
+    );
     let bare = Command::new(BIN).arg("--forget-session").output().unwrap();
     assert_eq!(bare.status.code(), Some(2));
     let hinted = Command::new(BIN)

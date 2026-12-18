@@ -3,9 +3,9 @@ pub mod fixture;
 #[path = "control_support.rs"]
 pub mod support;
 
-use skydecker::{control::*, desktop::*, models::*, overlay::*, ui_copy::ERR_DRIFT_CANCELLED};
 use futures::{FutureExt, StreamExt, TryStreamExt, future::pending, poll, stream};
 use serde_json::json;
+use skydecker::{control::*, desktop::*, models::*, overlay::*, ui_copy::ERR_DRIFT_CANCELLED};
 use std::{
     sync::{
         Arc,

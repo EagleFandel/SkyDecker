@@ -4,6 +4,7 @@ pub mod support;
 use std::sync::Arc;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
+use serde_json::{Value, json};
 use skydecker::{
     control::{ControlHandle, SessionState},
     desktop::{InputKind, Primitive},
@@ -11,7 +12,6 @@ use skydecker::{
     overlay::PillState,
     ui_copy::ERR_MCP_BLOCKED,
 };
-use serde_json::{Value, json};
 use support::*;
 
 async fn exchange(control: &ControlHandle, requests: &[Value]) -> Vec<Value> {
