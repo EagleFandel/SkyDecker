@@ -549,6 +549,25 @@ impl Marks<'_> {
         }
     }
 
+    fn cursor(&mut self, (x, y): (f32, f32), scale: f32) {
+        let s = scale;
+        let mut path = PathBuilder::new();
+        path.move_to(x, y);
+        path.line_to(x + 1.0 * s, y + 14.5 * s);
+        path.line_to(x + 4.6 * s, y + 11.2 * s);
+        path.line_to(x + 7.6 * s, y + 17.4 * s);
+        path.line_to(x + 10.2 * s, y + 16.1 * s);
+        path.line_to(x + 7.2 * s, y + 10.0 * s);
+        path.line_to(x + 12.0 * s, y + 9.6 * s);
+        path.close();
+        if let Some(path) = path.finish() {
+            self.mark(&path, 3.);
+            stroke(self.pixels, &path, alpha(SOFT_SHADOW, 0.45), 3.2 * s);
+            fill(self.pixels, &path, alpha(ACCENT, 0.96));
+            stroke(self.pixels, &path, alpha(WHITE, 0.95), 1.4 * s);
+        }
+    }
+
     fn target(&mut self, b: Option<Rect>, (x, y): (f32, f32), opacity: f32) {
         let s = self.scale;
         if let Some(rect) = b {
@@ -632,6 +651,9 @@ impl Renderer {
                 stroke(marks.pixels, &path, alpha(GLASS_GLOW, 0.85), 1.5 * s);
             }
             marks.ring((u, v), 8., 1., false);
+        }
+        if let Some(at) = cues.agent_pointer {
+            marks.cursor(point(at), s);
         }
         if let Some((p, t)) = cues.ripple {
             marks.ring(point(p), 32. - 24. * (1. - t).powi(3), 1. - t, false);

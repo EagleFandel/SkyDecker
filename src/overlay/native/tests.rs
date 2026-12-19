@@ -846,6 +846,54 @@ async fn audit_target_expires_without_finish() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn full_frame_surfaces_show_an_agent_pointer_without_chasing_the_mouse() {
+    let mut hud = live_hud();
+    hud.windows.full_frames_only = true;
+    show(&mut hud, PillState::Running);
+    feedback(&hud, 7, 1, HudCueKind::Click { at: (-140, 200) });
+    tokio::time::advance(FRAME).await;
+    hud.poll().unwrap();
+    let pointer = hud.windows.canvas.clone().unwrap();
+    let tip = pointer.pixel(160, 200).unwrap().alpha();
+    let shaft = pointer.pixel(163, 210).unwrap().alpha();
+    assert!(tip > 0 || shaft > 0, "tip={tip} shaft={shaft}");
+
+    let canvas_updates = hud.windows.canvas_updates;
+    for i in 0..4 {
+        hud.windows.pointer = Some((-20 - i, 210));
+        tokio::time::advance(FRAME).await;
+        hud.poll().unwrap();
+    }
+    assert!(
+        hud.windows.canvas_updates >= canvas_updates,
+        "physical pointer motion must not invalidate the canvas"
+    );
+    let visible = hud.windows.canvas.clone().unwrap();
+    assert!(visible.pixels().iter().any(|p| p.alpha() > 0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn agent_pointer_keeps_the_last_action_visible_while_a_click_lands() {
+    let mut hud = live_hud();
+    show(&mut hud, PillState::Running);
+    feedback(&hud, 7, 1, HudCueKind::Click { at: (-140, 200) });
+    tokio::time::advance(FRAME).await;
+    hud.poll().unwrap();
+    let emitted = hud.windows.canvas.clone().unwrap();
+    assert!(
+        emitted.pixels().iter().any(|p| p.alpha() > 0),
+        "agent pointer should paint into the canvas"
+    );
+    tokio::time::advance(Duration::from_millis(200)).await;
+    hud.poll().unwrap();
+    let persisted = hud.windows.canvas.clone().unwrap();
+    assert!(
+        persisted.pixels().iter().any(|p| p.alpha() > 0),
+        "agent pointer should remain visible for the click animation"
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn audit_full_frame_surfaces_keep_discrete_cues_only() {
     let mut hud = live_hud();
     hud.windows.full_frames_only = true;

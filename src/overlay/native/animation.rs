@@ -41,6 +41,7 @@ pub(in crate::overlay) struct Cues {
     pub drag: Option<(Point, Point)>,
     pub ripple: Option<(Point, f32)>,
     pub shortcut: Option<String>,
+    pub agent_pointer: Option<Point>,
 }
 
 #[derive(Default)]
@@ -51,6 +52,7 @@ pub(super) struct Animation {
     finished: Option<Instant>,
     drag: Option<(Point, Point, Instant)>,
     click: Option<(Point, Instant)>,
+    agent_pointer: Option<(Point, Instant)>,
     shortcut: Option<(String, Instant)>,
 }
 
@@ -75,24 +77,34 @@ impl Animation {
             }
             HudCueKind::Target(t) => {
                 self.target = Some((t, cue.at));
+                if partial_canvas {
+                    self.agent_pointer = Some((t.point, cue.at));
+                }
                 self.finished = None;
             }
             HudCueKind::Drag { from, to } => {
-                // Full-frame surfaces keep one vector for the gesture. The
-                // release receipt supplies the final target independently.
-                if !partial_canvas
-                    && let Some((origin, _, at)) = &mut self.drag
-                    && *origin == from
-                {
-                    *at = cue.at;
+                if !partial_canvas {
+                    if self.drag.is_none() {
+                        self.agent_pointer = Some((from, cue.at));
+                        self.drag = Some((from, to, cue.at));
+                    } else if let Some((origin, _, at)) = &mut self.drag
+                        && *origin == from
+                    {
+                        *at = cue.at;
+                    }
                 } else {
+                    self.agent_pointer = Some((to, cue.at));
                     self.drag = Some((from, to, cue.at));
                 }
             }
-            HudCueKind::Click { at } => self.click = Some((at, cue.at)),
+            HudCueKind::Click { at } => {
+                self.agent_pointer = Some((at, cue.at));
+                self.click = Some((at, cue.at));
+            }
             HudCueKind::Shortcut(text) => self.shortcut = Some((text, cue.at)),
             HudCueKind::ActionFinished => {
                 self.drag = None;
+                self.agent_pointer = None;
                 self.finished = Some(cue.at);
                 self.phase = None;
             }
@@ -101,6 +113,7 @@ impl Animation {
 
     pub(super) fn finish_turn(&mut self) {
         *self = Self {
+            agent_pointer: self.agent_pointer,
             click: self.click,
             shortcut: self.shortcut.take(),
             ..Self::default()
@@ -118,7 +131,8 @@ impl Animation {
     }
 
     pub(super) fn active(&self) -> bool {
-        self.target.is_some()
+        self.agent_pointer.is_some()
+            || self.target.is_some()
             || self.click.is_some()
             || self.shortcut.is_some()
             || self.drag.is_some()
@@ -146,6 +160,12 @@ impl Animation {
         if self.click.is_some_and(|(_, t)| elapsed(t) >= 0.32) {
             self.click = None;
         }
+        if self.agent_pointer.is_some_and(|(_, t)| elapsed(t) >= 0.32) {
+            self.agent_pointer = None;
+        }
+        if fade >= 1. {
+            self.agent_pointer = None;
+        }
         if self
             .shortcut
             .as_ref()
@@ -163,6 +183,7 @@ impl Animation {
                 .click
                 .map(|(point, t)| (point, if animate { elapsed(t) / 0.32 } else { 0.25 })),
             shortcut: self.shortcut.as_ref().map(|(s, _)| s.clone()),
+            agent_pointer: self.agent_pointer.map(|(point, _)| point),
         }
     }
 }
