@@ -658,7 +658,7 @@ impl Renderer {
         if let Some((p, t)) = cues.ripple {
             marks.ring(point(p), 32. - 24. * (1. - t).powi(3), 1. - t, false);
         }
-        if let Some(text) = &cues.shortcut {
+        if let Some(text) = &cues.badge {
             let mut badge = layout.badge(text);
             badge.x -= workspace.x;
             badge.y -= workspace.y;

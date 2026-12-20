@@ -6,7 +6,7 @@ use std::sync::Arc;
 use clap::{Parser, Subcommand};
 use skydecker::{
     audio, bench,
-    control::{self, ControlHandle},
+    control::{self, ControlConfig, ControlHandle},
     desktop::{self, DesktopBackend},
     mcp,
     models::{
@@ -47,6 +47,15 @@ struct Cli {
     /// Override automatic HUD scaling (0.5 to 3.0).
     #[arg(long, global = true, value_name = "FACTOR", value_parser = hud_scale)]
     hud_scale: Option<f32>,
+
+    /// Capture and act on a single display instead of the whole virtual desktop.
+    /// On Windows, pass the monitor device name (for example \\.\DISPLAY1).
+    #[arg(long, global = true, value_name = "ID")]
+    monitor: Option<String>,
+
+    /// Let external screen recorders see the HUD (model captures still hide it).
+    #[arg(long, global = true)]
+    hud_in_capture: bool,
 
     /// Display server to use. Normally detected automatically.
     #[cfg(target_os = "linux")]
@@ -138,6 +147,13 @@ impl Cli {
         }
     }
 
+    fn capture_request(&self) -> desktop::CaptureRequest {
+        desktop::CaptureRequest {
+            monitor_id: self.monitor.clone(),
+            ..Default::default()
+        }
+    }
+
     #[cfg(any(target_os = "macos", test))]
     fn needs_appkit(&self) -> bool {
         match self.command {
@@ -181,11 +197,13 @@ async fn session(
     headless: bool,
     sound: bool,
     hud: overlay::HudOptions,
+    capture: desktop::CaptureRequest,
+    hud_in_capture: bool,
 ) -> Result<ControlHandle, Error> {
     let overlay: Arc<dyn Overlay> = if headless {
         Arc::new(overlay::NoopOverlay)
     } else {
-        overlay::platform_overlay_with_options(hud)?
+        overlay::platform_overlay_with_target(hud, capture.monitor_id.clone(), hud_in_capture)?
     };
     let audio =
         if sound && (models.capabilities.speech_input || models.capabilities.brain_audio_output) {
@@ -193,7 +211,17 @@ async fn session(
         } else {
             None
         };
-    Ok(control::start_control(Default::default(), desktop, overlay, audio, models).await?)
+    Ok(control::start_control(
+        ControlConfig {
+            capture,
+            ..Default::default()
+        },
+        desktop,
+        overlay,
+        audio,
+        models,
+    )
+    .await?)
 }
 
 /// Whether a question may be put to the user. `skydecker mcp` never asks, even
@@ -398,6 +426,8 @@ async fn execute(cli: Cli) -> Result<(), Error> {
     #[cfg(not(target_os = "linux"))]
     let desktop = desktop::platform_desktop()?;
     let hud = cli.hud_options();
+    let capture = cli.capture_request();
+    let hud_in_capture = cli.hud_in_capture;
     match cli.command {
         Command::Run {
             prompt,
@@ -409,14 +439,34 @@ async fn execute(cli: Cli) -> Result<(), Error> {
                     "No brain selected. Set DEEPSEEK_API_KEY or GEMINI_API_KEY, or choose a profile with --config."
                 );
             }
-            let control = session(desktop, models, headless, !text_only, hud).await?;
+            let control = session(
+                desktop,
+                models,
+                headless,
+                !text_only,
+                hud,
+                capture.clone(),
+                hud_in_capture,
+            )
+            .await?;
             let result = interactive::run(&control, prompt).await;
             control.stop().await?;
             result?;
         }
         Command::Bench { output, gui, json } => {
             let control = if gui {
-                Some(session(desktop.clone(), models.clone(), false, false, hud).await?)
+                Some(
+                    session(
+                        desktop.clone(),
+                        models.clone(),
+                        false,
+                        false,
+                        hud,
+                        capture.clone(),
+                        hud_in_capture,
+                    )
+                    .await?,
+                )
             } else {
                 None
             };
@@ -436,7 +486,16 @@ async fn execute(cli: Cli) -> Result<(), Error> {
         }
         Command::Mcp { headless, .. } => {
             let headless = headless || !desktop.capabilities().capture;
-            let control = session(desktop, models, headless, false, hud).await?;
+            let control = session(
+                desktop,
+                models,
+                headless,
+                false,
+                hud,
+                capture,
+                hud_in_capture,
+            )
+            .await?;
             tracing::info!("MCP ready on standard I/O");
             let result = mcp::serve_stdio(control.clone()).await;
             control.stop().await?;
@@ -534,6 +593,38 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+#[test]
+fn monitor_flag_scopes_capture_to_one_display() {
+    let cli = Cli::try_parse_from([
+        "skydecker",
+        "--monitor",
+        "\\\\.\\DISPLAY1",
+        "run",
+        "--headless",
+    ])
+    .unwrap();
+    assert_eq!(
+        cli.capture_request().monitor_id.as_deref(),
+        Some("\\\\.\\DISPLAY1")
+    );
+}
+
+#[test]
+fn hud_in_capture_flag_is_explicit_opt_in() {
+    let default_cli = Cli::try_parse_from(["skydecker", "run", "--text-only"]).unwrap();
+    assert!(!default_cli.hud_in_capture);
+    let recording = Cli::try_parse_from([
+        "skydecker",
+        "--monitor",
+        "\\\\.\\DISPLAY1",
+        "--hud-in-capture",
+        "run",
+        "--text-only",
+    ])
+    .unwrap();
+    assert!(recording.hud_in_capture);
 }
 
 #[test]

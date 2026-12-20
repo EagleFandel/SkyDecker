@@ -864,12 +864,81 @@ async fn full_frame_surfaces_show_an_agent_pointer_without_chasing_the_mouse() {
         tokio::time::advance(FRAME).await;
         hud.poll().unwrap();
     }
-    assert!(
-        hud.windows.canvas_updates >= canvas_updates,
+    assert_eq!(
+        hud.windows.canvas_updates, canvas_updates,
         "physical pointer motion must not invalidate the canvas"
     );
     let visible = hud.windows.canvas.clone().unwrap();
     assert!(visible.pixels().iter().any(|p| p.alpha() > 0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn preview_pointer_survives_batches_turns_and_generation_resets() {
+    // Windows profile: full-frame canvas, transient canvas, partial updates off.
+    let mut hud = live_hud();
+    hud.windows.full_frames_only = true;
+    show(&mut hud, PillState::Running);
+
+    // Instant actions queue AgentPointer and ActionFinished back-to-back.
+    feedback(&hud, 7, 1, HudCueKind::AgentPointer { at: (-140, 200) });
+    feedback(&hud, 7, 2, HudCueKind::ActionFinished);
+    tokio::time::advance(FRAME).await;
+    hud.poll().unwrap();
+    let canvas = hud.windows.canvas.clone().unwrap();
+    assert!(
+        canvas.pixel(183, 205).unwrap().alpha() > 0,
+        "preview cursor must paint even when ActionFinished arrives in the same batch"
+    );
+
+    // It is a stateful cursor, not a 0.32s action cue, and idle must not re-upload.
+    let updates = hud.windows.canvas_updates;
+    tokio::time::advance(Duration::from_secs(2)).await;
+    hud.poll().unwrap();
+    let canvas = hud.windows.canvas.clone().unwrap();
+    assert!(canvas.pixel(183, 205).unwrap().alpha() > 0);
+    assert_eq!(hud.windows.canvas_updates, updates);
+
+    // Ending the instant turn (Ready, next generation) keeps the cursor visible.
+    hud.request(Command::Finish(
+        scene(PillState::Ready),
+        HudContext {
+            generation_id: 8,
+            command: None,
+            review_target: None,
+        },
+    ))
+    .unwrap();
+    let canvas = hud.windows.canvas.clone().unwrap();
+    assert!(canvas.pixel(183, 205).unwrap().alpha() > 0);
+
+    // Physical mouse movement never moves the virtual cursor.
+    hud.windows.pointer = Some((-300, 400));
+    tokio::time::advance(FRAME).await;
+    hud.poll().unwrap();
+    let canvas = hud.windows.canvas.clone().unwrap();
+    assert!(canvas.pixel(183, 205).unwrap().alpha() > 0);
+    assert_eq!(canvas.pixel(23, 405).unwrap().alpha(), 0);
+
+    // The next command's Present resets Animation and queues a new position.
+    hud.request(Command::Present(
+        scene(PillState::Running),
+        Some(HudContext {
+            generation_id: 8,
+            command: Some("pointer at (0.4, 0.2)".into()),
+            review_target: None,
+        }),
+    ))
+    .unwrap();
+    feedback(&hud, 8, 1, HudCueKind::AgentPointer { at: (-200, 100) });
+    feedback(&hud, 8, 2, HudCueKind::ActionFinished);
+    tokio::time::advance(FRAME).await;
+    hud.poll().unwrap();
+    let canvas = hud.windows.canvas.clone().unwrap();
+    assert!(
+        canvas.pixel(123, 105).unwrap().alpha() > 0,
+        "moved preview cursor must paint at its new position"
+    );
+    assert_eq!(canvas.pixel(183, 205).unwrap().alpha(), 0);
 }
 
 #[tokio::test(start_paused = true)]
@@ -1139,6 +1208,101 @@ async fn drag_is_discrete_on_full_frames_and_expires_with_phase() {
         )
         .unwrap();
     assert_eq!(hud.pill.as_ref().unwrap().data(), expected.data());
+}
+
+#[tokio::test(start_paused = true)]
+async fn metrics_cue_renders_a_tps_badge_that_survives_turn_finish_and_generation_reset() {
+    let mut hud = live_hud();
+    show(&mut hud, PillState::Running);
+    let baseline = hud.pill.as_ref().unwrap().data().to_vec();
+    let base_canvas = hud.windows.canvas.as_ref().unwrap().data().to_vec();
+    let uploads = hud.windows.uploads;
+    let canvas_updates = hud.windows.canvas_updates;
+    let text = "114 tok/s · prefill 277 tok/s";
+
+    feedback(&hud, 7, 1, HudCueKind::Metrics(text.into()));
+    tokio::time::advance(FRAME).await;
+    hud.poll().unwrap();
+    assert!(hud.windows.uploads > uploads, "badge must trigger a draw");
+    let mut badge = hud.layout.as_ref().unwrap().badge(text);
+    badge.x -= hud.workspace.x;
+    badge.y -= hud.workspace.y;
+    assert!(
+        hud.windows.damage.iter().any(|d| {
+            d.x < badge.x + badge.width as i32
+                && badge.x < d.x + d.width as i32
+                && d.y < badge.y + badge.height as i32
+                && badge.y < d.y + d.height as i32
+        }),
+        "badge area must be damaged: {:?}",
+        hud.windows.damage
+    );
+    assert!(
+        hud.windows.canvas.as_ref().unwrap().data() != base_canvas.as_slice(),
+        "badge pixels must be painted on the canvas"
+    );
+    assert_eq!(hud.animation.metrics.as_deref(), Some(text));
+    assert_eq!(
+        hud.pill.as_ref().unwrap().data(),
+        baseline,
+        "metrics must not disturb the pill bitmap"
+    );
+    assert_eq!(hud.windows.canvas_updates, canvas_updates + 1);
+
+    // Finishing the turn keeps the last throughput reading visible.
+    hud.request(Command::Finish(
+        scene(PillState::Ready),
+        HudContext {
+            generation_id: 7,
+            command: None,
+            review_target: None,
+        },
+    ))
+    .unwrap();
+    assert_eq!(hud.animation.metrics.as_deref(), Some(text));
+    assert!(hud.animation.active());
+
+    // A new generation clears stale speed from the previous turn.
+    show(&mut hud, PillState::Running);
+    assert_eq!(hud.animation.metrics, None);
+}
+
+#[test]
+fn tps_and_asr_formats_are_compact_and_honest() {
+    use crate::models::Metrics;
+    let metrics = Metrics {
+        tokens_per_sec: 114.2,
+        completion_tokens: 7,
+        prompt_tokens: 15,
+        prompt_tokens_per_sec: 277.4,
+        total_ms: 120,
+        load_ms: 20,
+        live: false,
+    };
+    assert_eq!(metrics.label(), "114 tok/s · prefill 277 tok/s");
+    assert_eq!(
+        Metrics {
+            tokens_per_sec: 41.7,
+            prompt_tokens_per_sec: 0.0,
+            live: true,
+            ..metrics
+        }
+        .label(),
+        "42 tok/s live"
+    );
+    assert_eq!(
+        Metrics {
+            tokens_per_sec: 0.0,
+            prompt_tokens_per_sec: 0.0,
+            ..metrics
+        }
+        .label(),
+        ""
+    );
+    assert_eq!(crate::ui_copy::format_asr_ms(0), "");
+    assert_eq!(crate::ui_copy::format_asr_ms(3), "");
+    assert_eq!(crate::ui_copy::format_asr_ms(250), "ASR 250ms");
+    assert_eq!(crate::ui_copy::format_asr_ms(1234), "ASR 1.2s");
 }
 
 #[cfg(target_os = "linux")]

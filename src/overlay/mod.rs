@@ -54,6 +54,23 @@ pub fn platform_overlay_with_options(
     Ok(std::sync::Arc::new(NativeOverlay::with_options(options)?))
 }
 
+pub fn platform_overlay_with_target(
+    options: HudOptions,
+    monitor: Option<String>,
+    hud_in_capture: bool,
+) -> Result<std::sync::Arc<dyn Overlay>, OverlayError> {
+    #[cfg(target_os = "linux")]
+    if lacks_native_overlay(&crate::session::resolve()) {
+        tracing::warn!("No on-screen overlay on native Wayland yet. Continuing without one.");
+        return Ok(std::sync::Arc::new(NoopOverlay));
+    }
+    Ok(std::sync::Arc::new(NativeOverlay::with_target(
+        options,
+        monitor,
+        hud_in_capture,
+    )?))
+}
+
 /// True when SkyDecker will drive native Wayland, which has no HUD yet. A Wayland
 /// desktop driven through XWayland uses the X11 HUD like any X11 session.
 #[cfg(target_os = "linux")]
@@ -161,9 +178,20 @@ pub enum HudCueKind {
     Partial(String),
     Phase(HudPhase),
     Target(HudTarget),
-    Drag { from: (i32, i32), to: (i32, i32) },
-    Click { at: (i32, i32) },
+    Drag {
+        from: (i32, i32),
+        to: (i32, i32),
+    },
+    Click {
+        at: (i32, i32),
+    },
+    /// An agent action rendered only on the HUD. It never injects OS input.
+    AgentPointer {
+        at: (i32, i32),
+    },
     Shortcut(String),
+    /// A short live badge under the pill (e.g. measured tokens/sec or ASR latency).
+    Metrics(String),
     ActionFinished,
 }
 

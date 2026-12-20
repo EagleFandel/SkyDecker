@@ -41,6 +41,9 @@ pub(in crate::overlay) struct Cues {
     pub drag: Option<(Point, Point)>,
     pub ripple: Option<(Point, f32)>,
     pub shortcut: Option<String>,
+    /// One badge slot under the pill: a live metric takes priority over a
+    /// transient key chord.
+    pub badge: Option<String>,
     pub agent_pointer: Option<Point>,
 }
 
@@ -53,11 +56,26 @@ pub(super) struct Animation {
     drag: Option<(Point, Point, Instant)>,
     click: Option<(Point, Instant)>,
     agent_pointer: Option<(Point, Instant)>,
+    preview_pointer: Option<Point>,
     shortcut: Option<(String, Instant)>,
+    /// Latest measured throughput/ASR badge. It persists until the next
+    /// reading or a generation reset, so the number stays readable after a turn.
+    pub metrics: Option<String>,
 }
 
 impl Animation {
     pub(super) fn accept(&mut self, state: &PillState, cue: HudCue, partial_canvas: bool) {
+        // A HUD-only preview cursor is stateful: it outlives ActionFinished,
+        // turn completion and TTLs until the next preview position or reset.
+        if let HudCueKind::AgentPointer { at } = cue.kind {
+            self.preview_pointer = Some(at);
+            self.finished = None;
+            return;
+        }
+        if let HudCueKind::Metrics(text) = cue.kind {
+            self.metrics = (!text.is_empty()).then_some(text);
+            return;
+        }
         if *state == PillState::Listening {
             if let HudCueKind::Partial(text) = cue.kind {
                 self.partial = text;
@@ -68,7 +86,7 @@ impl Animation {
             return;
         }
         match cue.kind {
-            HudCueKind::Partial(_) => {}
+            HudCueKind::Partial(_) | HudCueKind::AgentPointer { .. } | HudCueKind::Metrics(_) => {}
             HudCueKind::Phase(p) => {
                 self.phase = Some((p, cue.at));
                 if p != HudPhase::Dragging {
@@ -114,8 +132,18 @@ impl Animation {
     pub(super) fn finish_turn(&mut self) {
         *self = Self {
             agent_pointer: self.agent_pointer,
+            preview_pointer: self.preview_pointer,
             click: self.click,
             shortcut: self.shortcut.take(),
+            metrics: self.metrics.take(),
+            ..Self::default()
+        };
+    }
+
+    pub(super) fn reset_turn(&mut self) {
+        let preview_pointer = self.preview_pointer;
+        *self = Self {
+            preview_pointer,
             ..Self::default()
         };
     }
@@ -131,7 +159,9 @@ impl Animation {
     }
 
     pub(super) fn active(&self) -> bool {
-        self.agent_pointer.is_some()
+        self.metrics.is_some()
+            || self.preview_pointer.is_some()
+            || self.agent_pointer.is_some()
             || self.target.is_some()
             || self.click.is_some()
             || self.shortcut.is_some()
@@ -183,7 +213,13 @@ impl Animation {
                 .click
                 .map(|(point, t)| (point, if animate { elapsed(t) / 0.32 } else { 0.25 })),
             shortcut: self.shortcut.as_ref().map(|(s, _)| s.clone()),
-            agent_pointer: self.agent_pointer.map(|(point, _)| point),
+            badge: self
+                .metrics
+                .clone()
+                .or_else(|| self.shortcut.as_ref().map(|(s, _)| s.clone())),
+            agent_pointer: self
+                .preview_pointer
+                .or_else(|| self.agent_pointer.map(|(point, _)| point)),
         }
     }
 }

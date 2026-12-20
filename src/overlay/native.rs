@@ -222,19 +222,34 @@ impl NativeOverlay {
     }
 
     pub fn with_options(options: HudOptions) -> ResultOf<Self> {
+        Self::with_target(options, None, false)
+    }
+
+    pub fn with_target(
+        options: HudOptions,
+        monitor: Option<String>,
+        hud_in_capture: bool,
+    ) -> ResultOf<Self> {
         #[cfg(target_os = "linux")]
-        let create = x11::Windows::new;
+        let create = move || {
+            let _ = (monitor, hud_in_capture);
+            x11::Windows::new()
+        };
         #[cfg(target_os = "windows")]
-        let create = win32::Windows::new;
+        let create = move || win32::Windows::with_target(monitor, hud_in_capture);
         #[cfg(target_os = "macos")]
-        let create = macos::Panels::new;
+        let create = move || {
+            let _ = (monitor, hud_in_capture);
+            macos::Panels::new()
+        };
         Self::start(create, options)
     }
 
-    fn start<S: Surfaces + 'static>(
-        create: fn() -> ResultOf<S>,
-        options: HudOptions,
-    ) -> ResultOf<Self> {
+    fn start<S, C>(create: C, options: HudOptions) -> ResultOf<Self>
+    where
+        S: Surfaces + 'static,
+        C: FnOnce() -> ResultOf<S> + Send + 'static,
+    {
         let (ready, started) = mpsc::sync_channel(1);
         let (tx, rx) = mpsc::channel::<Request>();
         let tx = Arc::new(tx);
@@ -490,7 +505,7 @@ impl<S: Surfaces> Hud<S> {
                 self.retired = false;
                 self.accept_pending(context.generation_id);
                 if reset || self.scene.as_ref().is_none_or(|old| old.pill != scene.pill) {
-                    self.animation = Animation::default();
+                    self.animation.reset_turn();
                 }
                 self.context = context;
                 self.present(scene, true)
@@ -660,7 +675,10 @@ impl<S: Surfaces> Hud<S> {
         for cue in pending {
             repaint |= matches!(
                 cue.kind,
-                HudCueKind::Partial(_) | HudCueKind::Phase(_) | HudCueKind::ActionFinished
+                HudCueKind::Partial(_)
+                    | HudCueKind::Phase(_)
+                    | HudCueKind::Metrics(_)
+                    | HudCueKind::ActionFinished
             );
             self.animation.accept(
                 &scene.pill,

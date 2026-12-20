@@ -58,6 +58,9 @@ pub enum SpeechEvent {
     Audio(Pcm),
     Partial(String),
     Final(String),
+    /// Milliseconds from the last voiced sample until the recognizer produced
+    /// the final transcript for that utterance.
+    AsrLatency(u64),
     SpeechStarted,
     SpeechEnded,
 }
@@ -81,8 +84,47 @@ pub enum BrainEvent {
     TextDelta(String),
     Audio(Pcm),
     Update { envelope: Envelope, update: Update },
+    Metrics(Metrics),
     Interrupted,
     Finished,
+}
+
+/// Real timings reported by a model server for one completed generation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Metrics {
+    pub tokens_per_sec: f64,
+    pub completion_tokens: u32,
+    pub prompt_tokens: u32,
+    pub prompt_tokens_per_sec: f64,
+    pub total_ms: u64,
+    pub load_ms: u64,
+    /// True when the rate was measured locally while tokens were streaming,
+    /// not reported by the server after the generation finished.
+    #[serde(default)]
+    pub live: bool,
+}
+
+fn rate(value: f64) -> String {
+    if value < 10. {
+        format!("{value:.1}")
+    } else {
+        format!("{value:.0}")
+    }
+}
+
+impl Metrics {
+    pub fn label(&self) -> String {
+        if self.tokens_per_sec <= 0. && self.prompt_tokens_per_sec <= 0. {
+            return String::new();
+        }
+        let mut label = format!("{} tok/s", rate(self.tokens_per_sec));
+        if self.live {
+            label.push_str(" live");
+        } else if self.prompt_tokens_per_sec > 0. {
+            label.push_str(&format!(" · prefill {} tok/s", rate(self.prompt_tokens_per_sec)));
+        }
+        label
+    }
 }
 
 /// A point is already grounded in the source observation.

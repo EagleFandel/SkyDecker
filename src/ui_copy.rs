@@ -24,3 +24,14 @@ pub const PHASE_DRAGGING: &str = "Dragging...";
 pub const PHASE_SCROLLING: &str = "Scrolling...";
 pub const PHASE_TYPING: &str = "Typing...";
 pub const PHASE_CHECKING: &str = "Checking...";
+pub const FMT_ASR_MS: &str = "ASR {}ms";
+pub fn format_asr_ms(ms: u64) -> String {
+    if ms < 10 {
+        return String::new();
+    }
+    if ms < 1000 {
+        format!("ASR {ms}ms")
+    } else {
+        format!("ASR {:.1}s", ms as f64 / 1000.)
+    }
+}
