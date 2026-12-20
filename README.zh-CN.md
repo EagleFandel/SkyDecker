@@ -29,6 +29,20 @@ SkyDecker 是一个 **Windows 优先的原生 Rust 桌面 Agent** —— [DeskDi
 
 ---
 
+## 演示
+
+![SkyDecker 虚拟指针在 HUD 上移动并指向界面元素](assets/demo.gif)
+
+> 录自真实的 `skydecker.exe`（`--monitor \\.\DISPLAY1 --hud-in-capture run --text-only`，本地 Ollama 配置 `brain = "local"`）。演示页是离线静态演示台；**画面里的橙色箭头是 HUD 悬浮层绘制的虚拟指针**，由 `pointer at (x, y)` 指令驱动，全程不移动物理鼠标、不注入任何键鼠事件（物理光标录前录后都在另一块屏的同一位置）。
+
+**虚拟指针**：在 HUD 里输入 `pointer at (0.32, 0.18)`（约定坐标 `0.0–1.0`，相对目标显示器）即可在屏幕任意位置显示/移动一个持久化的 agent 指针；`clear` / `清除标注` 清除。它只作用于 HUD 画布，零抓屏、零输入注入，物理鼠标和键盘始终归你。上游只给真实动作带了瞬时指针，这里把「展示型指针」独立出来，方便讲解、录屏和多人协作时不抢你的鼠标。
+
+**锁定单块屏幕**：`--monitor \\.\DISPLAY1` 让抓屏、动作坐标和 HUD 全部限定在指定显示器，不会跨屏漂移；`--hud-scale 1.45` / `--hud-top-offset 72` 用于调 HUD 大小与离顶距离；`--hud-in-capture` 让外部录屏软件（OBS、ffmpeg `gdigrab`）也能看到 HUD，模型自己的抓帧仍然排除 HUD。
+
+**实时指标与流式 ASR**：模型提供真实计时数据时，HUD 会显示 `tok/s`。本地流式识别可以配置免密 `local-stream` 语音档案，连到 WebSocket sidecar（默认 `ws://127.0.0.1:8766/stream`）。sidecar 接收 base64 编码的 16 kHz 单声道 PCM 帧 `{"type":"audio","pcm":"..."}`，再返回 `speech_started`、`partial`、`final`（带 `ms` 延迟）和 `speech_ended`；SkyDecker 会显示 `ASR …ms` 徽标，并把最终转写作为下一条指令。
+
+---
+
 ## Windows 11 实测
 
 本仓库的 `skydecker.exe` 在真实 Windows 11 Pro 机器上的实测数据（2560×1440 @ 1.5x 主屏 + 2560×1600 @ 2.0x 副屏，Rust 1.94 release 构建）：

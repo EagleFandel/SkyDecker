@@ -29,6 +29,20 @@ SkyDecker is a **Windows-first, native Rust desktop agent** — a fork of [DeskD
 
 ---
 
+## Demo
+
+![SkyDecker virtual pointer moving across the HUD and pointing at UI elements](assets/demo.gif)
+
+> Recorded from the real `skydecker.exe` (`--monitor \\.\DISPLAY1 --hud-in-capture run --text-only`, local Ollama config `brain = "local"`). The workbench page is an offline static stage; **the orange arrow is a virtual pointer drawn by the HUD overlay**, driven by `pointer at (x, y)` commands. It never moves the physical mouse or injects any key/pointer input — the physical cursor stayed at the same spot on another display before and after recording.
+
+**Virtual pointer**: type `pointer at (0.32, 0.18)` in the HUD (normalized `0.0–1.0` on the target display) to show or move a persistent agent pointer anywhere on screen; `clear` / 清除标注 clears it. It only touches the HUD canvas — zero capture, zero input injection, and your physical mouse/keyboard stays yours. Upstream only shows a transient pointer for acted actions; this exposes a presentation-only pointer for walkthroughs, recordings and multi-window work without hijacking your cursor.
+
+**Pin to one display**: `--monitor \\.\DISPLAY1` scopes capture, action coordinates and the HUD to a single monitor so nothing drifts across screens; `--hud-scale 1.45` / `--hud-top-offset 72` tune HUD size and top distance; `--hud-in-capture` lets external recorders (OBS, ffmpeg `gdigrab`) see the HUD while the agent's own captures still exclude it.
+
+**Live metrics and streaming ASR**: the HUD shows `tok/s` from the model's real timing counters when available. For local streaming recognition, configure a keyless `local-stream` speech profile pointed at a WebSocket sidecar (`ws://127.0.0.1:8766/stream` by default). The sidecar receives 16 kHz mono PCM frames as base64 `{"type":"audio","pcm":"..."}`, then emits `speech_started`, `partial`, `final` (with `ms` latency), and `speech_ended`; SkyDecker displays the `ASR …ms` badge and uses the final transcript as the next command.
+
+---
+
 ## Measured on Windows 11
 
 Real numbers from this repo's `skydecker.exe` on a Windows 11 Pro machine (2560×1440 @ 1.5x primary + 2560×1600 @ 2.0x secondary, Rust 1.94 release build):
