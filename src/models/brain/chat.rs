@@ -140,6 +140,7 @@ pub(super) struct Reply {
     pub text: String,
     pub reasoning: Option<String>,
     pub calls: BTreeMap<u64, Call>,
+    pub metrics: Option<crate::models::Metrics>,
 }
 
 #[derive(Default)]
@@ -347,10 +348,16 @@ impl Chat {
                     .await?;
             }
             if complete {
+                if let Some(metrics) = reply.metrics {
+                    events.emit(BrainEvent::Metrics(metrics)).await?;
+                }
                 return Ok(reply);
             }
         }
         if records.done && (!reply.text.is_empty() || !reply.calls.is_empty()) {
+            if let Some(metrics) = reply.metrics {
+                events.emit(BrainEvent::Metrics(metrics)).await?;
+            }
             return Ok(reply);
         }
         Err(ModelError::Protocol(

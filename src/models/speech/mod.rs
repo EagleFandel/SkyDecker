@@ -1,3 +1,4 @@
+mod local_stream;
 mod openai;
 
 use std::sync::Arc;
@@ -56,6 +57,9 @@ pub fn build(
         "openai-transcription" | "openai-transcribe" | "openai-stt" => {
             Ok(Arc::new(openai::Transcriber::new(profile, api_key)?))
         }
+        "local-stream" | "faster-whisper" | "local-asr" => Ok(Arc::new(
+            local_stream::LocalStream::new(profile, api_key)?,
+        )),
         _ => Err(ModelError::Config("Unknown speech adapter".into())),
     }
 }

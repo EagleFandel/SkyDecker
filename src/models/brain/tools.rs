@@ -25,7 +25,7 @@ impl FinishOnSuccess {
     fn for_tool(name: &str) -> Self {
         match name {
             "annotate" | "circle" | "box" | "arrow" | "label" | "clear" | "key" | "text"
-            | "move" => Self::OnExecuted,
+            | "move" | "pointer" => Self::OnExecuted,
             "click" | "drag" | "scroll" => Self::OnConfirmed,
             _ => Self::Never,
         }
@@ -90,6 +90,12 @@ pub(super) fn declarations(motor: super::MotorMode) -> Vec<Value> {
             "Hover the pointer without clicking. Do not call move before click, drag, or scroll.",
             json!({"target":target}),
             &["target"],
+        ),
+        function(
+            "pointer",
+            "Move the visible agent pointer to a point on screen. This only shows the on-screen agent pointer on the HUD and never moves the user's mouse or clicks anything. Use normalized [0,1] coordinates.",
+            json!({"point":point}),
+            &["point"],
         ),
         function(
             "click",
@@ -438,6 +444,7 @@ fn parse(name: &str, args: &Value) -> Result<Update, ModelError> {
         "move" => Action::Move {
             target: target(&args["target"], "target")?,
         },
+        "pointer" => return Ok(Update::PreviewPointer(point(&args["point"], "point")?)),
         "click" => Action::Click {
             target: target(&args["target"], "target")?,
             button: match args.get("button") {
@@ -581,6 +588,10 @@ pub fn validated(update: Update) -> Result<Update, ModelError> {
                 }
             }
         }
+        return Ok(update);
+    }
+    if let Update::PreviewPointer(p) = &update {
+        check_point("point", *p)?;
         return Ok(update);
     }
     let Update::Ready(action) = &update else {
@@ -765,6 +776,44 @@ mod tests {
         assert!(
             err.to_string().contains("shapes[0]") && !err.to_string().contains("PRIVATE"),
             "{err}"
+        );
+    }
+
+    #[test]
+    fn pointer_moves_only_the_visible_agent_pointer() {
+        assert_eq!(
+            update("pointer", json!({"point":{"x":0.25,"y":0.75}})).unwrap(),
+            Update::PreviewPointer(NormPoint { x: 0.25, y: 0.75 })
+        );
+        assert_eq!(
+            chat_update("pointer", json!({"point":{"x":0.1,"y":0.2},"finish_on_success":true}))
+                .unwrap(),
+            (
+                Update::PreviewPointer(NormPoint { x: 0.1, y: 0.2 }),
+                FinishOnSuccess::OnExecuted
+            )
+        );
+        let err = update("pointer", json!({"point":{"x":1.5,"y":0.2}})).unwrap_err();
+        assert!(err.to_string().contains("point.x must be in [0,1]"), "{err}");
+        assert!(update("pointer", json!({})).is_err());
+        assert!(update("pointer", json!({"point":{"x":0.5}})).is_err());
+    }
+
+    #[test]
+    fn pointer_is_declared_with_a_normalized_point_and_finish_hint() {
+        let tools = chat_declarations(super::super::MotorMode::Direct);
+        let pointer = tools
+            .iter()
+            .find(|tool| tool["name"] == "pointer")
+            .expect("pointer tool declared");
+        assert_eq!(pointer["parameters"]["required"], json!(["point"]));
+        assert_eq!(
+            pointer["parameters"]["properties"]["point"]["properties"]["x"]["maximum"],
+            json!(1)
+        );
+        assert_eq!(
+            pointer["parameters"]["properties"]["finish_on_success"]["type"],
+            json!("boolean")
         );
     }
 }

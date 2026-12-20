@@ -71,6 +71,7 @@ pub struct Harness {
     pub stall_prompt: AtomicBool,
     pub stall_canvas: AtomicBool,
     pub applied: Mutex<Vec<(u64, Primitive)>>,
+    pub cues: Mutex<Vec<HudCueKind>>,
     pub scenes: Mutex<Vec<Scene>>,
     pub trace: Mutex<Vec<&'static str>>,
 }
@@ -166,6 +167,24 @@ impl DesktopBackend for Harness {
         })
     }
 
+    fn monitor_bounds(
+        &self,
+        monitor_id: Option<String>,
+    ) -> BoxFuture<'_, Result<Rect, DesktopError>> {
+        Box::pin(async move {
+            self.log("monitor_bounds");
+            if monitor_id.as_deref() == Some("missing") {
+                return Err(DesktopError::Unavailable("missing monitor".into()));
+            }
+            Ok(Rect {
+                x: -20,
+                y: 10,
+                width: 640,
+                height: 480,
+            })
+        })
+    }
+
     fn apply(
         &self,
         observation_id: u64,
@@ -251,6 +270,10 @@ impl Overlay for Harness {
         })
     }
 
+    fn feedback(&self, cue: HudCue) {
+        self.cues.lock().unwrap().push(cue.kind);
+    }
+
     fn restore_after_capture(&self) -> BoxFuture<'_, Result<(), OverlayError>> {
         Box::pin(async {
             self.log("restore");
@@ -297,6 +320,7 @@ impl Speech for Harness {
                     [1] => SpeechEvent::SpeechStarted,
                     [2] => SpeechEvent::Partial("dra".into()),
                     [3] => SpeechEvent::Final("draft".into()),
+                    [4] => SpeechEvent::AsrLatency(250),
                     _ => SpeechEvent::Audio(samples),
                 })
             })

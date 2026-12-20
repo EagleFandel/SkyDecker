@@ -183,6 +183,9 @@ impl ProfileConfig {
                 "cerebras" => Some("https://api.cerebras.ai/v1"),
                 "ollama" => Some("http://127.0.0.1:11434"),
                 "vla-msgpack" => Some("ws://127.0.0.1:8765/ws"),
+                "local-stream" | "faster-whisper" | "local-asr" => {
+                    Some("ws://127.0.0.1:8766/stream")
+                }
                 "systemone" | "os_then_vlx" => Some("http://127.0.0.1:8000/v1/systemone"),
                 _ => None,
             })

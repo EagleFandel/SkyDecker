@@ -18,7 +18,7 @@ use skydecker::{
         BrainEvent, BrainInput, Ctx, Input, ModelBundle, ModelCapabilities, ModelError, MotorEvent,
         MotorGoal, MotorStatus, Output, ProfileConfig, Target, TimedPointerState, Verdict,
     },
-    overlay::{OverlayEvent, OverlayShape, PillState},
+    overlay::{HudCueKind, OverlayEvent, OverlayShape, PillState},
     ui_copy::ERR_DRIFT_CANCELLED,
 };
 use tokio::sync::Semaphore;
@@ -162,6 +162,168 @@ async fn submit(control: &ControlHandle, update: Update) -> Result<ResultMsg, Co
     control
         .submit(envelope(&control.status().await.unwrap()), update)
         .await
+}
+
+#[tokio::test]
+async fn instant_pointer_preview_only_feeds_the_hud_and_never_injects_input() {
+    let io = Arc::new(Harness::default());
+    let control = io.start().await;
+    let captures_at_start = io.captures.load(Ordering::Relaxed);
+    io.trace.lock().unwrap().clear();
+
+    control
+        .command("pointer at (0.32, 0.18)".into())
+        .await
+        .unwrap();
+    control
+        .command("pointer at (0.5, 0.6)".into())
+        .await
+        .unwrap();
+
+    let cues = io.cues.lock().unwrap();
+    assert!(
+        cues.iter()
+            .any(|cue| matches!(cue, HudCueKind::AgentPointer { at: (184, 96) })),
+        "{cues:?}"
+    );
+    assert!(
+        cues.iter()
+            .any(|cue| matches!(cue, HudCueKind::AgentPointer { at: (300, 297) })),
+        "{cues:?}"
+    );
+    drop(cues);
+    assert_eq!(io.captures.load(Ordering::Relaxed), captures_at_start);
+    let trace = io.trace.lock().unwrap();
+    assert!(!trace.contains(&"observe"), "{trace:?}");
+    assert!(!trace.contains(&"hide"), "{trace:?}");
+    assert!(io.applied.lock().unwrap().is_empty());
+    assert!(io.goals.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn model_pointer_tool_moves_only_the_hud_agent_pointer() {
+    let io = Arc::new(Harness::default());
+    let control = io.start().await;
+    control.command("point at the middle".into()).await.unwrap();
+    until_inputs(&io, 2).await;
+    io.trace.lock().unwrap().clear();
+    let captures_at_start = io.captures.load(Ordering::Relaxed);
+
+    let result = brain_submit(
+        &io,
+        &control,
+        Update::PreviewPointer(NormPoint { x: 0.5, y: 0.5 }),
+    )
+    .await;
+
+    assert!(matches!(result, ResultMsg::Executed { .. }), "{result:?}");
+    let cues = io.cues.lock().unwrap();
+    assert!(
+        cues.iter()
+            .any(|cue| matches!(cue, HudCueKind::AgentPointer { at: (300, 250) })),
+        "{cues:?}"
+    );
+    drop(cues);
+    assert_eq!(io.captures.load(Ordering::Relaxed), captures_at_start);
+    let trace = io.trace.lock().unwrap();
+    assert!(!trace.contains(&"observe"), "{trace:?}");
+    assert!(!trace.contains(&"hide"), "{trace:?}");
+    assert!(!trace.contains(&"motor"), "{trace:?}");
+    assert!(io.applied.lock().unwrap().is_empty());
+    assert!(io.goals.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn brain_metrics_are_forwarded_to_the_hud_as_tps_text() {
+    let io = Arc::new(Harness::default());
+    let control = io.start().await;
+    control.command("go".into()).await.unwrap();
+    until_inputs(&io, 2).await;
+    let (_, brain) = io.brains.lock().unwrap()[0].clone();
+    io.trace.lock().unwrap().clear();
+    io.cues.lock().unwrap().clear();
+
+    brain
+        .unbounded_send(BrainEvent::Metrics(skydecker::models::Metrics {
+            tokens_per_sec: 114.2,
+            completion_tokens: 7,
+            prompt_tokens: 15,
+            prompt_tokens_per_sec: 277.4,
+            total_ms: 120,
+            load_ms: 20,
+            live: false,
+        }))
+        .unwrap();
+    brain
+        .unbounded_send(BrainEvent::TextDelta("done".into()))
+        .unwrap();
+    brain.unbounded_send(BrainEvent::Finished).unwrap();
+    timeout(Duration::from_secs(2), async {
+        while !io
+            .cues
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|cue| matches!(cue, HudCueKind::Metrics(_)))
+        {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("metrics cue timed out");
+    let cues = io.cues.lock().unwrap();
+    assert!(
+        cues.iter()
+            .any(|cue| matches!(cue, HudCueKind::Metrics(text) if text == "114 tok/s · prefill 277 tok/s")),
+        "{cues:?}"
+    );
+    drop(cues);
+    assert!(io.applied.lock().unwrap().is_empty());
+    assert!(io.goals.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn asr_latency_is_forwarded_to_the_hud_as_a_metrics_badge_for_the_new_turn() {
+    let io = Arc::new(Harness {
+        capabilities: ModelCapabilities {
+            speech_input: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    let _control = io.start().await;
+    let mic = io.microphones.lock().unwrap()[0].clone();
+    mic.unbounded_send(vec![1]).unwrap();
+    mic.unbounded_send(vec![2]).unwrap();
+    mic.unbounded_send(vec![4]).unwrap();
+    mic.unbounded_send(vec![3]).unwrap();
+    until_inputs(&io, 2).await;
+    timeout(Duration::from_secs(2), async {
+        while !io
+            .cues
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|cue| matches!(cue, HudCueKind::Metrics(text) if text == "ASR 250ms"))
+        {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("ASR metrics cue timed out");
+    let cues = io.cues.lock().unwrap();
+    let partial = cues
+        .iter()
+        .position(|cue| matches!(cue, HudCueKind::Partial(text) if text == "dra"))
+        .unwrap();
+    let badge = cues
+        .iter()
+        .position(|cue| matches!(cue, HudCueKind::Metrics(text) if text == "ASR 250ms"))
+        .unwrap();
+    assert!(partial < badge, "{cues:?}");
+    drop(cues);
+    assert!(io.applied.lock().unwrap().is_empty());
+    assert!(io.goals.lock().unwrap().is_empty());
 }
 
 #[tokio::test]

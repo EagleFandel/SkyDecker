@@ -165,6 +165,7 @@ impl Brain for Gateway {
             Ok(match value["type"].as_str() {
                 Some("text_delta") => BrainEvent::TextDelta(read(value["text"].take())?),
                 Some("audio") => BrainEvent::Audio(read(value["pcm"].take())?),
+                Some("metrics") => BrainEvent::Metrics(read(value["metrics"].take())?),
                 Some("interrupted") => BrainEvent::Interrupted,
                 Some("finished") => BrainEvent::Finished,
                 Some("update") => {

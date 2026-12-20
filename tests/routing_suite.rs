@@ -967,3 +967,25 @@ async fn target_guidance_follows_the_selected_motor() {
         }
     }
 }
+
+#[test]
+fn local_stream_speech_adapter_defaults_to_a_keyless_loopback_sidecar() {
+    let config = RoutingConfig::from_toml_str(
+        r#"
+[routing]
+speech = "local"
+brain = "disabled"
+motor = "direct"
+verify = "os"
+
+[profiles.local]
+adapter = "local-stream"
+"#,
+    )
+    .unwrap();
+    let profile = config.profiles.get("local").unwrap();
+    assert_eq!(profile.endpoint_url().unwrap(), "ws://127.0.0.1:8766/stream");
+    assert_eq!(profile.credential_env(), None);
+    let models = build_models(&config).unwrap();
+    assert!(models.capabilities.speech_input);
+}

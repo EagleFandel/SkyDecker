@@ -7,8 +7,8 @@ use skydecker::{
     control::{Action, ResultMsg, Update},
     desktop::{NormPoint, Observation, Rect},
     models::{
-        Brain, BrainEvent, BrainInput, Ctx, ModelError, ProfileConfig, SpeechEvent, Target, brain,
-        speech,
+        Brain, BrainEvent, BrainInput, Ctx, ModelError, ProfileConfig, SpeechEvent, Target,
+        aggregate, brain, speech,
     },
     overlay::OverlayShape,
 };
@@ -19,7 +19,7 @@ use tokio::{
 };
 
 use tokio_tungstenite::{
-    WebSocketStream, accept_hdr_async,
+    WebSocketStream, accept_async, accept_hdr_async,
     tungstenite::{
         Error as WsError, Message,
         handshake::server::{ErrorResponse, Request as WsRequest, Response as WsResponse},
@@ -617,6 +617,92 @@ async fn ollama_streams_ndjson_and_round_trips_named_tool_results_without_cloud_
         vec![frame(3, 6, 4), BrainInput::Text("check again".into())],
     )
     .await;
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn ollama_reports_real_decode_tokens_per_second_from_the_final_chunk() {
+    let listener = bind().await;
+    let mut p = profile(&listener, "ollama");
+    p.endpoint = Some(format!("http://{}", listener.local_addr().unwrap()));
+    let model = brain::build(&p, None).unwrap();
+    let server = tokio::spawn(async move {
+        let req = Request::read(&listener).await;
+        let body = r#"{"message":{"role":"assistant","content":"Ready"},"done":false}
+{"message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","total_duration":120000000,"load_duration":20000000,"prompt_eval_count":15,"prompt_eval_duration":54072000,"eval_count":7,"eval_duration":61308000}
+"#;
+        req.respond("application/x-ndjson", body).await;
+    });
+    let events = run(&*model, vec![BrainInput::Text("hi".into())]).await;
+    let metrics = events
+        .iter()
+        .find_map(|event| match event {
+            BrainEvent::Metrics(m) => Some(*m),
+            _ => None,
+        })
+        .expect("Ollama final chunk metrics emitted");
+    assert_eq!(metrics.completion_tokens, 7);
+    assert_eq!(metrics.prompt_tokens, 15);
+    assert!((metrics.tokens_per_sec - 114.2).abs() < 0.1, "{metrics:?}");
+    assert!((metrics.prompt_tokens_per_sec - 277.4).abs() < 0.5, "{metrics:?}");
+    assert_eq!(metrics.total_ms, 120);
+    assert_eq!(metrics.load_ms, 20);
+    assert_eq!(
+        events.last(),
+        Some(&BrainEvent::Finished),
+        "metrics arrive before the turn finishes"
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| matches!(event, BrainEvent::Metrics(_)))
+            .count(),
+        1
+    );
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn ollama_without_timings_emits_no_metrics_event() {
+    let listener = bind().await;
+    let mut p = profile(&listener, "ollama");
+    p.endpoint = Some(format!("http://{}", listener.local_addr().unwrap()));
+    let model = brain::build(&p, None).unwrap();
+    let server = tokio::spawn(async move {
+        let req = Request::read(&listener).await;
+        let body = r#"{"message":{"role":"assistant","content":"ok"},"done":true}
+"#;
+        req.respond("application/x-ndjson", body).await;
+    });
+    let events = run(&*model, vec![BrainInput::Text("hi".into())]).await;
+    assert_eq!(events, [BrainEvent::TextDelta("ok".into()), BrainEvent::Finished]);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn gateway_maps_typed_metrics_events() {
+    let listener = bind().await;
+    let mut p = profile(&listener, "aggregate");
+    p.endpoint = Some(format!("http://{}/v1", listener.local_addr().unwrap()));
+    let gateway = aggregate::build(&p, Some("test")).unwrap().brain;
+    let server = tokio::spawn(async move {
+        let req = Request::read(&listener).await;
+        assert!(req.head.starts_with("POST /v1/brain "));
+        let body = concat!(
+            "{\"type\":\"text_delta\",\"text\":\"ok\"}\n",
+            "{\"type\":\"metrics\",\"metrics\":{\"tokens_per_sec\":114.2,\"completion_tokens\":7,\"prompt_tokens\":15,\"prompt_tokens_per_sec\":277.4,\"total_ms\":120,\"load_ms\":20}}\n",
+            "{\"type\":\"finished\"}\n",
+        );
+        req.respond("application/x-ndjson", body).await;
+    });
+    let events = run(&*gateway, vec![BrainInput::Text("hi".into())]).await;
+    assert_eq!(events.len(), 3, "{events:?}");
+    let BrainEvent::Metrics(m) = &events[1] else {
+        panic!("{events:?}")
+    };
+    assert_eq!(m.completion_tokens, 7);
+    assert!((m.tokens_per_sec - 114.2).abs() < 0.01);
+    assert_eq!(events[2], BrainEvent::Finished);
     server.await.unwrap();
 }
 
@@ -1985,6 +2071,7 @@ async fn chat_finishes_one_executed_action_and_replays_the_real_result() {
                         | "key"
                         | "text"
                         | "move"
+                        | "pointer"
                         | "click"
                         | "drag"
                         | "scroll"
@@ -3171,4 +3258,68 @@ fn live_defers_tool_result_until_cancellation_behind_transcription_is_processed(
             None | Some(Ok(tokio_tungstenite::tungstenite::Message::Close(_)))
         ));
     });
+}
+
+#[tokio::test]
+async fn local_stream_speech_uploads_pcm_and_relays_sidecar_events() {
+    let listener = bind().await;
+    let mut p = profile(&listener, "local-stream");
+    p.endpoint = Some(format!("ws://{}", listener.local_addr().unwrap()));
+    let stt = speech::build(&p, None).unwrap();
+    let server = tokio::spawn(async move {
+        let mut ws = accept_async(listener.accept().await.unwrap().0)
+            .await
+            .unwrap();
+        let audio = receive(&mut ws).await;
+        assert_eq!(audio["type"], "audio");
+        let bytes = STANDARD
+            .decode(audio["pcm"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(bytes, vec![1, 0, 255, 127]);
+        let end = receive(&mut ws).await;
+        assert_eq!(end["type"], "end");
+        send(&mut ws, json!({"type":"speech_started"})).await;
+        send(&mut ws, json!({"type":"partial","text":"hel"})).await;
+        send(&mut ws, json!({"type":"final","text":"hello","ms":250})).await;
+        send(&mut ws, json!({"type":"speech_ended"})).await;
+        ws.close(None).await.unwrap();
+    });
+    let pcm = stream::iter([vec![1i16, 32767]]).boxed();
+    let events = stt
+        .open(context(), pcm)
+        .try_collect::<Vec<_>>()
+        .await
+        .unwrap();
+    assert_eq!(
+        events,
+        [
+            SpeechEvent::SpeechStarted,
+            SpeechEvent::Partial("hel".into()),
+            SpeechEvent::AsrLatency(250),
+            SpeechEvent::Final("hello".into()),
+            SpeechEvent::SpeechEnded,
+        ]
+    );
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn local_stream_speech_rejects_malformed_sidecar_events() {
+    let listener = bind().await;
+    let mut p = profile(&listener, "local-stream");
+    p.endpoint = Some(format!("ws://{}", listener.local_addr().unwrap()));
+    let stt = speech::build(&p, None).unwrap();
+    let server = tokio::spawn(async move {
+        let mut ws = accept_async(listener.accept().await.unwrap().0)
+            .await
+            .unwrap();
+        send(&mut ws, json!({"type":"mystery"})).await;
+    });
+    let pcm = stream::pending::<skydecker::models::Pcm>().boxed();
+    let mut events = stt.open(context(), pcm);
+    assert!(matches!(
+        events.try_next().await,
+        Err(ModelError::Protocol(message)) if message == "Malformed model event"
+    ));
+    server.await.unwrap();
 }
