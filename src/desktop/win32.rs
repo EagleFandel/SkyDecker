@@ -102,6 +102,34 @@ fn monitor_info(monitor: HMONITOR) -> Result<MonitorInfo, DesktopError> {
     })
 }
 
+pub(crate) fn monitor_by_id(device: &str) -> Result<MonitorInfo, DesktopError> {
+    let _pixels = PhysicalPixels::enter().map_err(backend)?;
+    let mut handles: Vec<HMONITOR> = Vec::new();
+    let ok = unsafe {
+        EnumDisplayMonitors(
+            null_mut(),
+            null(),
+            Some(collect_monitor),
+            (&raw mut handles) as LPARAM,
+        )
+    };
+    if ok == 0 {
+        return Err(DesktopError::Unavailable(format!(
+            "EnumDisplayMonitors: {}",
+            io::Error::last_os_error()
+        )));
+    }
+    for handle in handles {
+        let info = monitor_info(handle)?;
+        if info.id.eq_ignore_ascii_case(device) {
+            return Ok(info);
+        }
+    }
+    Err(DesktopError::Unavailable(format!(
+        "monitor {device} not found"
+    )))
+}
+
 pub(crate) fn exclude_from_capture(hwnd: HWND) -> bool {
     let mut actual = WDA_NONE;
     unsafe {

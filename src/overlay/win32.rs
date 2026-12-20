@@ -26,10 +26,13 @@ use windows_sys::{
 
 use super::native::{Surfaces, UiInput};
 use super::*;
-use crate::desktop::win32::{
-    PILL_PROPERTY, exclude_from_capture,
-    gdi::{self, Dib, PhysicalPixels},
-    is_own_input,
+use crate::desktop::{
+    MonitorInfo,
+    win32::{
+        PILL_PROPERTY, exclude_from_capture,
+        gdi::{self, Dib, PhysicalPixels},
+        is_own_input, monitor_by_id,
+    },
 };
 
 const CLASS: PCWSTR = w!("SkyDecker.Layer");
@@ -173,11 +176,15 @@ pub(super) struct Windows {
     excluded: bool,
     visible: bool,
     target: Option<HWND>,
+    monitor_id: Option<String>,
     _pixels: PhysicalPixels,
 }
 
 impl Windows {
-    pub(super) fn new() -> Result<Self, OverlayError> {
+    pub(super) fn with_target(
+        monitor_id: Option<String>,
+        hud_in_capture: bool,
+    ) -> Result<Self, OverlayError> {
         let pixels = PhysicalPixels::enter().map_err(backend)?;
         unsafe {
             let class = WNDCLASSW {
@@ -199,15 +206,29 @@ impl Windows {
         if unsafe { SetPropW(pill.0, PILL_PROPERTY, pill.0) } == 0 {
             return Err(backend(io::Error::last_os_error()));
         }
-        let excluded = exclude_from_capture(canvas.0) & exclude_from_capture(pill.0);
-        Ok(Self {
+        // When recorders may see the HUD, leave affinity at WDA_NONE so
+        // capture_strategy() picks CaptureStrategy::Hide for model frames.
+        let excluded =
+            !hud_in_capture && exclude_from_capture(canvas.0) & exclude_from_capture(pill.0);
+        let windows = Self {
             canvas,
             pill,
             excluded,
             visible: false,
             target: None,
+            monitor_id,
             _pixels: pixels,
-        })
+        };
+        // Fail fast on an unknown monitor name rather than drawing elsewhere.
+        windows.target_monitor()?;
+        Ok(windows)
+    }
+
+    fn target_monitor(&self) -> Result<Option<MonitorInfo>, OverlayError> {
+        self.monitor_id
+            .as_deref()
+            .map(|id| monitor_by_id(id).map_err(|e| OverlayError::Backend(e.to_string())))
+            .transpose()
     }
 
     fn focus_editor(&self) -> Result<(), OverlayError> {
@@ -230,10 +251,16 @@ impl Surfaces for Windows {
     }
 
     fn workspace(&self) -> Result<Rect, OverlayError> {
-        gdi::workspace().map_err(backend)
+        match self.target_monitor()? {
+            Some(monitor) => Ok(monitor.bounds),
+            None => gdi::workspace().map_err(backend),
+        }
     }
 
     fn pill_scale(&self) -> Result<f32, OverlayError> {
+        if let Some(monitor) = self.target_monitor()? {
+            return Ok((monitor.scale_factor as f32).clamp(1.0, 3.0));
+        }
         Ok(
             (unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(self.pill.0) } as f32 / 96.0)
                 .clamp(1.0, 3.0),
@@ -248,7 +275,10 @@ impl Surfaces for Windows {
     }
 
     fn pill_dock(&self) -> Result<Rect, OverlayError> {
-        gdi::primary().map_err(backend)
+        match self.target_monitor()? {
+            Some(monitor) => Ok(monitor.bounds),
+            None => gdi::primary().map_err(backend),
+        }
     }
 
     fn draw(

@@ -435,6 +435,21 @@ impl<D: Driver> DesktopBackend for D {
         self.caps()
     }
 
+    fn monitor_bounds(
+        &self,
+        monitor_id: Option<String>,
+    ) -> BoxFuture<'_, Result<Rect, DesktopError>> {
+        let driver = self.clone();
+        Box::pin(async move {
+            tokio::task::spawn_blocking(move || {
+                let monitors = driver.monitors()?;
+                CoordinateMapper::new(monitors)?.bounds(monitor_id.as_deref())
+            })
+            .await
+            .map_err(|e| DesktopError::Backend(e.to_string()))?
+        })
+    }
+
     fn capture_backend(&self) -> Option<&'static str> {
         Driver::capture_backend(self)
     }

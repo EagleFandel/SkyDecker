@@ -5,7 +5,7 @@ use std::{
 };
 
 use crate::{
-    desktop::{Capabilities, Primitive},
+    desktop::{Capabilities, Primitive, Rect},
     models::{Input, Motor, MotorEvent, MotorGoal},
     overlay::HudTarget,
 };
@@ -13,7 +13,7 @@ use crate::{
 use super::*;
 
 #[derive(Clone)]
-pub(super) struct Feedback {
+pub(in crate::control) struct Feedback {
     generation_id: u64,
     seq: Arc<AtomicU64>,
     token: CancellationToken,
@@ -32,7 +32,7 @@ impl Owner {
 }
 
 impl Feedback {
-    pub(super) fn send(&self, kind: HudCueKind) {
+    pub(in crate::control) fn send(&self, kind: HudCueKind) {
         // The owner may still be draining a cancelled job before presenting
         // the next generation. Do not add feedback to the retiring HUD.
         if !self.token.is_cancelled() {
@@ -303,6 +303,13 @@ impl DesktopBackend for ActionFeedback {
 
     fn capture_backend(&self) -> Option<&'static str> {
         self.desktop.capture_backend()
+    }
+
+    fn monitor_bounds(
+        &self,
+        monitor_id: Option<String>,
+    ) -> BoxFuture<'_, Result<Rect, DesktopError>> {
+        self.desktop.monitor_bounds(monitor_id)
     }
 }
 

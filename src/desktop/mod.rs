@@ -109,6 +109,19 @@ pub trait DesktopBackend: Send + Sync {
     fn events(&self) -> BoxStream<'static, Result<InputEvent, DesktopError>>;
     fn release_all_inputs(&self) -> BoxFuture<'_, Result<(), DesktopError>>;
     fn capabilities(&self) -> Capabilities;
+    /// Physical bounds of a single monitor (or the virtual desktop for `None`)
+    /// without capturing a frame or hiding the HUD.
+    fn monitor_bounds(
+        &self,
+        monitor_id: Option<String>,
+    ) -> BoxFuture<'_, Result<Rect, DesktopError>> {
+        let _ = monitor_id;
+        Box::pin(async {
+            Err(DesktopError::Unavailable(
+                "monitor geometry query is unsupported".into(),
+            ))
+        })
+    }
     /// Name of the capture helper, when one is used, for diagnostics.
     fn capture_backend(&self) -> Option<&'static str> {
         None
