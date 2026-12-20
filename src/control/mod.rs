@@ -53,6 +53,8 @@ pub enum Update {
     Begin(Kind),
     Delta(Fragment),
     Ready(Action),
+    /// Preview an agent action on the HUD without touching the desktop.
+    PreviewPointer(NormPoint),
     Cancelled(Reason),
     SceneDelta {
         base_revision: u64,

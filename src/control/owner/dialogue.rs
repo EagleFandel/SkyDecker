@@ -184,6 +184,7 @@ impl Dialogue {
                             busy || !self.deferred.is_empty()
                         }
                         BrainEvent::Audio(_) => reviewing || has_deferred_audio,
+                        BrainEvent::Metrics(_) => false,
                         BrainEvent::Finished | BrainEvent::Interrupted => false,
                     };
                     if defer {
@@ -271,6 +272,7 @@ impl Owner {
             return;
         }
         let mut mic = self.speech.take();
+        let asr_badge = self.asr_badge.take();
         if let Some(microphone) = &mut mic {
             microphone.onset = SpeechOnset::default();
         }
@@ -281,6 +283,7 @@ impl Owner {
             return;
         }
         self.speech = mic;
+        self.asr_badge = asr_badge;
         if self.speech.is_none() {
             self.listen();
         }
@@ -322,10 +325,14 @@ impl Owner {
         let scene = self.scene();
         let context = self.hud_context();
         let cues = self.feedback();
+        let asr_badge = self.asr_badge.take();
         self.active_command = None;
         self.job = Some(Box::pin(async move {
             let result = async {
                 work.wait(work.overlay.present_hud(scene, context)).await?;
+                if let Some(label) = asr_badge {
+                    cues.send(HudCueKind::Metrics(label));
+                }
                 cues.send(HudCueKind::Phase(HudPhase::Thinking));
                 if work.desktop.capabilities().capture {
                     work.capture(request).await?;
@@ -563,6 +570,12 @@ impl Owner {
                     self.start_playback();
                 }
             }
+            BrainEvent::Metrics(metrics) => {
+                let label = metrics.label();
+                if !label.is_empty() {
+                    self.feedback().send(HudCueKind::Metrics(label));
+                }
+            }
             BrainEvent::Finished => self.dialogue.as_mut().unwrap().finishing = true,
             BrainEvent::Interrupted => self.barge_in().await,
             BrainEvent::TextDelta(text) => {
@@ -680,9 +693,17 @@ impl Owner {
                 self.partial(text);
                 return;
             }
+            Some(Ok(SpeechEvent::AsrLatency(ms))) => {
+                let label = crate::ui_copy::format_asr_ms(ms);
+                if !label.is_empty() {
+                    self.asr_badge = Some(label);
+                }
+                return;
+            }
             Some(Ok(SpeechEvent::Final(text))) => {
                 self.partial(String::new());
                 if text.trim().is_empty() {
+                    self.asr_badge = None;
                     return;
                 }
                 if self.status.state == Running
@@ -737,12 +758,14 @@ impl Owner {
             }
             Some(Err(ModelError::DeadlineExceeded)) => {
                 self.partial(String::new());
+                self.asr_badge = None;
                 self.speech = None;
                 self.listen();
                 return;
             }
             None | Some(Err(_)) => {
                 self.partial(String::new());
+                self.asr_badge = None;
                 if let Some(Err(error)) = event {
                     tracing::warn!("Voice input stopped. {error}");
                 }

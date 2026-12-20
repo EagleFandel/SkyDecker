@@ -135,6 +135,7 @@ pub(super) fn acts_on_desktop(update: &Update) -> bool {
         Update::Begin(_) | Update::Delta(_) | Update::Cancelled(_) | Update::SceneDelta { .. } => {
             false
         }
+        Update::PreviewPointer(_) => false,
     }
 }
 

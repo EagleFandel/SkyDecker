@@ -2,7 +2,10 @@
 use url::Url;
 
 use super::{Action, ControlError, NormPoint, ResultMsg, Target, Update, native, work};
-use crate::desktop::{Primitive, Receipt, WindowInfo};
+use crate::{
+    desktop::{Primitive, Receipt, WindowInfo},
+    overlay::HudCueKind,
+};
 use tokio::time::Instant;
 
 /// Only called by the owner after normal submission and any required review.
@@ -10,8 +13,21 @@ use tokio::time::Instant;
 pub(super) async fn execute(
     work: &mut work::Work,
     update: Update,
+    cues: &super::owner::Feedback,
 ) -> Result<ResultMsg, ControlError> {
     let receipt = match update {
+        Update::PreviewPointer(point) => {
+            let bounds = work
+                .wait(
+                    work.desktop
+                        .monitor_bounds(work.capture_request.monitor_id.clone()),
+                )
+                .await?;
+            let pixel = point.to_pixel(bounds)?;
+            cues.send(HudCueKind::AgentPointer { at: pixel });
+            let observation_id = work.last.as_ref().map_or(0, |o| o.observation_id);
+            return Ok(work::executed(receipt_from(observation_id), None));
+        }
         Update::Ready(Action::Scroll {
             target: Target::Point(target),
             delta,
@@ -49,12 +65,24 @@ pub(super) async fn execute(
     Ok(work::executed(receipt, None))
 }
 
+fn receipt_from(observation_id: u64) -> Receipt {
+    let now = Instant::now();
+    Receipt {
+        observation_id,
+        started_at: now,
+        completed_at: now,
+    }
+}
+
 pub(super) fn parse(text: &str) -> Option<Update> {
     let text = text.trim();
     if text.is_empty() || text.chars().count() > 80 {
         return None;
     }
     let lower = text.to_ascii_lowercase();
+    if let Some(target) = pointer_point(lower.trim()) {
+        return Some(Update::PreviewPointer(target));
+    }
     if [" and ", " then ", "然后", "接着", "并且", ";", "，", ","]
         .iter()
         .any(|connector| lower.contains(connector))
@@ -125,6 +153,20 @@ fn open_url(target: &str) -> Option<Update> {
         target: target.into(),
         expected_effect: "Open URL".into(),
     })
+}
+
+fn pointer_point(text: &str) -> Option<NormPoint> {
+    let inner = text
+        .strip_prefix("pointer at")?
+        .trim()
+        .trim_start_matches('(')
+        .trim_end_matches([')', '.', '!'])
+        .trim();
+    let (x, y) = inner.split_once([',', ' ', '\t'])?;
+    let y = y.trim_start_matches([',', ' ', '\t']);
+    let x = x.parse::<f64>().ok()?;
+    let y = y.parse::<f64>().ok()?;
+    (x >= 0.0 && y >= 0.0 && x <= 1.0 && y <= 1.0).then_some(NormPoint { x, y })
 }
 
 fn scroll_delta(phrase: &str) -> Option<i32> {
@@ -246,6 +288,31 @@ mod tests {
                 })),
                 "{text}"
             );
+        }
+    }
+
+    #[test]
+    fn parses_a_deterministic_normalized_pointer_preview() {
+        for text in [
+            "pointer at (0.32, 0.18)",
+            "  POINTER AT 0.32 0.18!  ",
+            "pointer at (0.32,0.18)",
+        ] {
+            assert_eq!(
+                parse(text),
+                Some(Update::PreviewPointer(NormPoint { x: 0.32, y: 0.18 })),
+                "{text}"
+            );
+        }
+        for text in [
+            "pointer at (-0.1, 0.18)",
+            "pointer at (0.32, -0.1)",
+            "pointer at (0.32)",
+            "pointer at (0.32, 0.18, 3)",
+            "pointer at (0.32, 0.18) again",
+            "pointer at (1.2, 0.18)",
+        ] {
+            assert_eq!(parse(text), None, "{text}");
         }
     }
 

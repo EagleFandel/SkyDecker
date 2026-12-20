@@ -18,6 +18,7 @@ mod dialogue;
 use dialogue::{BrainStep, Destination, Dialogue, Microphone};
 mod feedback;
 use feedback::ActionFeedback;
+pub(super) use feedback::Feedback;
 mod review;
 use review::Pending;
 
@@ -123,6 +124,7 @@ pub(super) struct Owner {
     has_partial: bool,
     review_observation: Option<u64>,
     instant_turn: bool,
+    asr_badge: Option<String>,
     audio_queue: VecDeque<Vec<i16>>,
     dialogue: Option<Dialogue>,
     speech: Option<Microphone>,
@@ -168,6 +170,7 @@ impl Owner {
             has_partial: false,
             review_observation: None,
             instant_turn: false,
+            asr_badge: None,
             audio_queue: VecDeque::new(),
             dialogue: None,
             speech: None,
@@ -415,6 +418,7 @@ impl Owner {
         self.hud_command = None;
         self.review_observation = None;
         self.instant_turn = false;
+        self.asr_badge = None;
         self.audio_queue.clear();
         self.takeover_until = None;
         self.token.cancel();
@@ -768,6 +772,7 @@ impl Owner {
         }
         let mut work = self.work();
         let instant = self.instant_turn;
+        let asr_badge = self.asr_badge.take();
         let presentation = (entering || instant).then(|| (self.scene(), self.hud_context()));
         let cues = self.feedback();
         let fragment = matches!(update, Update::Begin(_) | Update::Delta(_));
@@ -778,12 +783,26 @@ impl Owner {
                 if let Some((scene, context)) = presentation {
                     work.wait(work.overlay.present_hud(scene, context)).await?;
                 }
+                if let Some(label) = asr_badge {
+                    cues.send(HudCueKind::Metrics(label));
+                }
                 if fragment {
+                    return Ok(ack);
+                }
+                if let Update::PreviewPointer(point) = &update {
+                    let bounds = work
+                        .wait(
+                            work.desktop
+                                .monitor_bounds(work.capture_request.monitor_id.clone()),
+                        )
+                        .await?;
+                    let pixel = point.to_pixel(bounds)?;
+                    cues.send(HudCueKind::AgentPointer { at: pixel });
                     return Ok(ack);
                 }
                 ActionFeedback::attach(&mut work, cues.clone());
                 if instant {
-                    let result = instant::execute(&mut work, update).await?;
+                    let result = instant::execute(&mut work, update, &cues).await?;
                     // The foreground and scroll position may have changed.
                     work.last = None;
                     return Ok(result);
