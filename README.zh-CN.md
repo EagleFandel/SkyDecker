@@ -2,14 +2,17 @@
 
 # SkyDecker
 
-**Windows 优先的原生 Rust 桌面 Agent：说一句话或打一行字，它看着你的屏幕，替你动鼠标和键盘。**
+**Windows 优先的原生 Rust 桌面 Agent —— Computer Use / GUI Agent / MCP 桌面控制。说一句话或打一行字，它看着你的屏幕，替你动鼠标和键盘，同时把物理指针留给你自己。**
 
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-111214?style=flat-square)](LICENSE-MIT)
 ![Platform: Windows x64](https://img.shields.io/badge/platform-Windows%20x64-0078D4?style=flat-square&logo=windows)
 ![Rust 1.89+](https://img.shields.io/badge/rust-~14%20MB%20%E5%8D%95%E6%96%87%E4%BB%B6-111214?style=flat-square)
 ![MCP stdio](https://img.shields.io/badge/MCP-stdio%20server-111214?style=flat-square)
+![Computer Use](https://img.shields.io/badge/computer%20use-GUI%20agent-111214?style=flat-square)
 
 [English](README.md) · 简体中文
+
+**关键词**：computer use · GUI agent · desktop agent · AI agent · Windows 自动化 · Rust · 语音助手 · 本地大模型 · Ollama · DeepSeek · Gemini Live · MCP · 流式 ASR · 虚拟指针 · 屏幕理解
 
 </div>
 
@@ -202,6 +205,9 @@ skills/skydecker/         Agent 可读的安装技能
 
 **为什么叫 SkyDecker？**
 Decker = deck + checker：动手前先「检查」屏幕上有什么。名字短。
+
+**搜什么能找到它？**
+SkyDecker 是一个 Windows 上的 computer use / GUI agent / 桌面自动化工具，用 Rust 写：原生 Win32 抓屏和输入、MCP stdio 服务、不抢鼠标的 HUD 虚拟指针、本地流式 ASR（faster-whisper）和实时 TPS/ASR 徽标。如果你在找 Windows 桌面 Agent、Ollama / DeepSeek computer use 客户端、或 MCP 桌面自动化服务，这个项目就是给你准备的。
 
 ---
 

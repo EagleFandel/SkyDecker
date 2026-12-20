@@ -2,14 +2,17 @@
 
 # SkyDecker
 
-**A Windows-first, native Rust desktop agent. Talk or type — it watches your screen and drives your mouse and keyboard.**
+**A Windows-first, native Rust desktop agent — computer use, GUI agent, MCP desktop control. Talk or type: it watches your screen, drives your mouse and keyboard, and keeps your physical pointer yours.**
 
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-111214?style=flat-square)](LICENSE-MIT)
 ![Platform: Windows x64](https://img.shields.io/badge/platform-Windows%20x64-0078D4?style=flat-square&logo=windows)
 ![Rust 1.89+](https://img.shields.io/badge/rust-~14%20MB%20single%20binary-111214?style=flat-square)
 ![MCP stdio](https://img.shields.io/badge/MCP-stdio%20server-111214?style=flat-square)
+![Computer Use](https://img.shields.io/badge/computer%20use-GUI%20agent-111214?style=flat-square)
 
 简体中文 · [English](#english) | [中文说明](README.zh-CN.md)
+
+**Keywords**: computer use · GUI agent · desktop agent · AI agent · Windows automation · Rust · voice assistant · local LLM · Ollama · DeepSeek · Gemini Live · MCP · streaming ASR · virtual pointer · screen understanding
 
 </div>
 
@@ -202,6 +205,9 @@ The upstream code still carries those backends, but SkyDecker's tested target is
 
 **Why "SkyDecker"?**
 Decker = deck + checker: it checks what's on your screen before acting. And it's short.
+
+**What should I search for?**
+SkyDecker is a Windows computer-use agent and GUI automation tool written in Rust — a lightweight alternative to browser-only agents: native Win32 capture and input, an MCP stdio server, a HUD-only virtual pointer that never steals your mouse, and local streaming ASR (faster-whisper) with real-time TPS/ASR badges. If you are looking for a Windows desktop agent, an Ollama/DeepSeek computer-use client, or an MCP desktop automation server, this is for you.
 
 ---
 
