@@ -133,6 +133,7 @@ impl FakeDesktop {
             source,
             kind,
             at: Instant::now(),
+            position: None,
         });
     }
 }

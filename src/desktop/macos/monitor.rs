@@ -76,6 +76,7 @@ fn classify(event: &CGEvent, kind: Event, screens: &[Screen]) -> Option<InputEve
         at: Instant::now(),
         kind,
         source,
+        position: None,
     })
 }
 

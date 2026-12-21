@@ -241,6 +241,9 @@ pub struct InputEvent {
     pub source: InputSource,
     pub at: Instant,
     pub kind: InputKind,
+    /// Physical pointer position in virtual-screen pixels when the platform
+    /// reports one. Used to scope takeover to a pinned monitor.
+    pub position: Option<(i32, i32)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

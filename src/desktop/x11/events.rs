@@ -179,6 +179,7 @@ impl Subscription {
             source: self.sources.classify(sourceid),
             at,
             kind,
+            position: None,
         }))
     }
 

@@ -88,8 +88,12 @@ pub fn config() -> ControlConfig {
 
 impl Harness {
     pub async fn start(self: &Arc<Self>) -> ControlHandle {
+        self.start_with(config()).await
+    }
+
+    pub async fn start_with(self: &Arc<Self>, config: ControlConfig) -> ControlHandle {
         start_control(
-            config(),
+            config,
             self.clone(),
             self.clone(),
             Some(self.clone()),
@@ -110,6 +114,16 @@ impl Harness {
             at: Instant::now(),
             source: InputSource::Physical,
             kind,
+            position: None,
+        });
+    }
+
+    pub fn physical_at(&self, kind: InputKind, position: (i32, i32)) {
+        self.input.push(InputEvent {
+            at: Instant::now(),
+            source: InputSource::Physical,
+            kind,
+            position: Some(position),
         });
     }
 

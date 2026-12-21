@@ -199,11 +199,12 @@ fn source(flags: u32, injected: u32, marker: usize) -> InputSource {
 }
 
 impl Watch {
-    fn emit(&self, source: InputSource, kind: InputKind) {
+    fn emit(&self, source: InputSource, kind: InputKind, position: Option<(i32, i32)>) {
         let _ = self.tx.send(Ok(InputEvent {
             source,
             at: Instant::now(),
             kind,
+            position,
         }));
     }
 
@@ -239,7 +240,11 @@ impl Watch {
                 }
             }
         };
-        self.emit(source(event.flags, LLMHF_INJECTED, event.dwExtraInfo), kind);
+        self.emit(
+            source(event.flags, LLMHF_INJECTED, event.dwExtraInfo),
+            kind,
+            Some((event.pt.x, event.pt.y)),
+        );
     }
 
     fn on_key(&self, event: &KBDLLHOOKSTRUCT) {
@@ -258,6 +263,7 @@ impl Watch {
                 key: key.into(),
                 pressed,
             },
+            None,
         );
     }
 }

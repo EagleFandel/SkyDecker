@@ -500,6 +500,7 @@ async fn only_physical_motion_over_the_deadband_cancels_even_a_blocked_actuator(
         source: InputSource::Synthetic,
         at: Instant::now(),
         kind: InputKind::Motion { dx: 300., dy: 300. },
+        position: None,
     });
     io.physical(InputKind::Motion { dx: 6., dy: 0. });
     assert_eq!(control.status().await.unwrap().state, SessionState::Running);
@@ -520,6 +521,33 @@ async fn only_physical_motion_over_the_deadband_cancels_even_a_blocked_actuator(
     assert!(io.applied.lock().unwrap().is_empty());
 }
 
+#[tokio::test]
+async fn pinned_monitor_ignores_physical_input_on_other_displays() {
+    let io = Arc::new(Harness::default());
+    let mut cfg = config();
+    cfg.capture.monitor_id = Some("primary".into());
+    let control = io.start_with(cfg).await;
+    let active = control.clone();
+    let pending =
+        tokio::spawn(async move { submit(&active, Update::Ready(Action::Text("slow".into()))).await });
+    until_logged(&io, "holding").await;
+    // The harness monitor is x=-20..620, y=10..490.
+    io.physical_at(InputKind::Motion { dx: 40., dy: 40. }, (2000, 200));
+    io.physical_at(
+        InputKind::Button {
+            button: MouseButton::Left,
+            pressed: true,
+            on_overlay: false,
+        },
+        (2000, 200),
+    );
+    assert_eq!(control.status().await.unwrap().state, SessionState::Running);
+    io.physical_at(InputKind::Motion { dx: 40., dy: 40. }, (100, 100));
+    let paused = until_state(&control, SessionState::Paused).await;
+    assert_eq!(paused.state, SessionState::Paused);
+    assert!(pending.await.unwrap().is_err());
+}
+
 fn key(key: &str) -> InputKind {
     InputKind::Key {
         key: key.into(),
@@ -537,6 +565,7 @@ async fn double_escape_ignores_synthetic_keys_and_escapes_outside_the_window() {
         kind: key("Escape"),
         source: InputSource::Synthetic,
         at: Instant::now(),
+        position: None,
     });
     tokio::time::advance(config().double_escape_window + Duration::from_millis(1)).await;
     io.physical(key("Escape"));

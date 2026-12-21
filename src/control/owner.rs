@@ -116,6 +116,7 @@ pub(super) struct Owner {
     shapes: Vec<OverlayShape>,
     last_escape: Option<Instant>,
     takeover_until: Option<Instant>,
+    monitor_bounds: Option<Rect>,
     repeats: gate::RepeatGuard,
     pending: Option<Pending>,
     active_command: Option<String>,
@@ -162,6 +163,7 @@ impl Owner {
             shapes: Vec::new(),
             last_escape: None,
             takeover_until: None,
+            monitor_bounds: None,
             repeats: gate::RepeatGuard::default(),
             pending: None,
             active_command: None,
@@ -355,6 +357,29 @@ impl Owner {
     async fn input(&mut self, event: InputEvent) {
         if event.source == InputSource::Synthetic {
             return;
+        }
+        // With a pinned monitor, physical pointer activity on another display
+        // belongs to the user's own work and must not take over the agent.
+        if let Some((x, y)) = event.position
+            && let Some(monitor_id) = self.config.capture.monitor_id.clone()
+        {
+            let bounds = match self.monitor_bounds {
+                Some(bounds) => Some(bounds),
+                None => {
+                    let bounds = self.desktop.monitor_bounds(Some(monitor_id)).await.ok();
+                    self.monitor_bounds = bounds;
+                    bounds
+                }
+            };
+            if let Some(rect) = bounds {
+                let inside = x >= rect.x
+                    && x < rect.x + rect.width as i32
+                    && y >= rect.y
+                    && y < rect.y + rect.height as i32;
+                if !inside {
+                    return;
+                }
+            }
         }
         // Physical events can queue while a local speech interruption drains.
         let running = self.status.state == Running
