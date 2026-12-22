@@ -36,7 +36,9 @@ SkyDecker is a **Windows-first, native Rust desktop agent** — a fork of [DeskD
 
 ![SkyDecker virtual pointer moving across the HUD and pointing at UI elements](assets/demo.gif)
 
-> Recorded from the real `skydecker.exe` (`--monitor \\.\DISPLAY1 --hud-in-capture run --text-only`, local Ollama config `brain = "local"`). The workbench page is an offline static stage; **the orange arrow is a virtual pointer drawn by the HUD overlay**, driven by `pointer at (x, y)` commands. It never moves the physical mouse or injects any key/pointer input — the physical cursor stayed at the same spot on another display before and after recording.
+> Recorded from the real `skydecker.exe` (`--monitor \\.\DISPLAY1 --hud-in-capture run`, local Ollama `qwen3-vl:2b` + local streaming ASR). A spoken English command is streamed from WAV audio into faster-whisper, the final transcript is sent to the local vision model, and the model calls the HUD-only `pointer` tool. The resulting **orange arrow is a virtual pointer drawn by the HUD overlay**; it never moves the physical mouse or injects any key/pointer input. The HUD also shows the measured throughput (`tok/s`) badge.
+
+**What the GIF shows**: streaming ASR partials → final text → local vision → `pointer` tool → HUD arrow moving to the green **Start** button → `Running` + `tok/s` badge. The workbench page is an offline static stage; no private desktop content is included.
 
 **Virtual pointer**: type `pointer at (0.32, 0.18)` in the HUD (normalized `0.0–1.0` on the target display) to show or move a persistent agent pointer anywhere on screen; `clear` / 清除标注 clears it. It only touches the HUD canvas — zero capture, zero input injection, and your physical mouse/keyboard stays yours. Upstream only shows a transient pointer for acted actions; this exposes a presentation-only pointer for walkthroughs, recordings and multi-window work without hijacking your cursor.
 

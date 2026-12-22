@@ -36,7 +36,9 @@ SkyDecker 是一个 **Windows 优先的原生 Rust 桌面 Agent** —— [DeskDi
 
 ![SkyDecker 虚拟指针在 HUD 上移动并指向界面元素](assets/demo.gif)
 
-> 录自真实的 `skydecker.exe`（`--monitor \\.\DISPLAY1 --hud-in-capture run --text-only`，本地 Ollama 配置 `brain = "local"`）。演示页是离线静态演示台；**画面里的橙色箭头是 HUD 悬浮层绘制的虚拟指针**，由 `pointer at (x, y)` 指令驱动，全程不移动物理鼠标、不注入任何键鼠事件（物理光标录前录后都在另一块屏的同一位置）。
+> 录自真实的 `skydecker.exe`（`--monitor \\.\DISPLAY1 --hud-in-capture run`，本地 Ollama `qwen3-vl:2b` + 本地流式 ASR）。英文语音指令从 WAV 音频流式送入 faster-whisper，最终转写交给本地视觉模型，视觉模型调用 HUD-only 的 `pointer` 工具。画面里的**橙色箭头是 HUD 悬浮层绘制的虚拟指针**，全程不移动物理鼠标、不注入任何键鼠事件；HUD 同时显示实测 `tok/s` 徽标。
+
+**GIF 里展示的不是模拟**：流式 ASR 部分结果 → 最终文本 → 本地视觉模型 → `pointer` 工具 → HUD 虚拟指针移动到绿色「开始」按钮 → `Running` + `tok/s` 徽标。演示页是离线静态演示台，没有包含私人桌面内容。
 
 **虚拟指针**：在 HUD 里输入 `pointer at (0.32, 0.18)`（约定坐标 `0.0–1.0`，相对目标显示器）即可在屏幕任意位置显示/移动一个持久化的 agent 指针；`clear` / `清除标注` 清除。它只作用于 HUD 画布，零抓屏、零输入注入，物理鼠标和键盘始终归你。上游只给真实动作带了瞬时指针，这里把「展示型指针」独立出来，方便讲解、录屏和多人协作时不抢你的鼠标。
 
